@@ -46,6 +46,23 @@ Die Suche nutzt diese Integrationen:
 
 Berücksichtigt werden nur aktivierte Entitäten. Alles andere lässt sich im Editor von Hand eintragen, auch mit Entitäten anderer Integrationen.
 
+### Weitere Ports
+
+Unter dem Schema listet die Karte je Switch die Ports ohne Access Point mit `↓` und `↑` aus Sicht des angeschlossenen Geräts. Leere Ports sind ausgeblendet. Ab 1 MB/s leuchtet das Kästchen des Ports am Switch hell, auch bei Access Points.
+
+Die Sensoren sind in UniFi Network+ ab Werk deaktiviert. Aktiviere je Port *Download*, *Upload* und *Verbindungsgeschwindigkeit* und richte die Karte dann automatisch ein. In YAML:
+
+```yaml
+switches:
+  - name: Switch Keller
+    prefix: switch_keller
+    port_list:
+      - { port: 6, prefix: switch_keller_port_6 }              # Name kommt vom angeschlossenen Gerät
+      - { port: 7, prefix: switch_keller_port_7, name: NAS }
+```
+
+Statt `prefix` gehen auch `download`, `upload` und `link` als einzelne Entitäten. Am Switch-Port ist die Richtung vertauscht: `download` bekommt den Sensor *Upload*.
+
 ### Konfiguration in YAML
 
 ```yaml
@@ -111,6 +128,7 @@ Der belegte Port kommt aus dem Attribut `port` des Uplink-Sensors. Weitere Ports
 | `switches` | Am besten bis zu vier. Die Access Points verteilen sich von selbst auf Reihen |
 | `tiles` | `entity` oder `entities` (Liste), dazu `name`, `unit` (schaltet die Umrechnung ab), `decimals`; `sum: true` addiert die Liste |
 | `rate_unit` | Einheit aller Datenraten: `MB/s` (Standard) oder `Mbit/s`. Andere Einheiten der Sensoren werden umgerechnet |
+| `show_ports` | `false` blendet die Listen der weiteren Ports aus |
 | `temp_warn` | Ab dieser Switch-Temperatur wird der Wert orange (Standard: 70) |
 | `satisfaction_warn` | Unter dieser Zufriedenheit (in %) erscheint das Schild am Access Point (Standard: 80) |
 | `hold` | So viele Sekunden bleibt der letzte Wert stehen, wenn eine Entität kurz ausfällt oder ein Switch-Port für beide Richtungen genau 0 meldet (Standard: 180) |
