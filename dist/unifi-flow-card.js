@@ -3,7 +3,7 @@
  * https://github.com/pumabaer/HA-Unifi-Card
  * MIT License
  */
-const CARD_VERSION = "2026.12.1";
+const CARD_VERSION = "2026.12.2";
 const TAG = "unifi-flow-card";
 
 /* Entitätsnamen, die sich aus "prefix" ergeben (deutsche Namen der Integration UniFi Network+) */
@@ -67,7 +67,7 @@ function apSvg(id, x, y, name, rate) {
     <circle cx="${x}" cy="${y}" r="21" fill="url(#apG)" class="apb" filter="url(#sh)"/><circle cx="${x}" cy="${y}" r="13.5" class="ring"/>
     <text id="${id}-n" x="${x}" y="${y + 4}" text-anchor="middle" class="ap-n"></text>
     <text x="${x}" y="${y + 33}" text-anchor="middle" class="ap-t">${esc(cut(name, 15))}</text>
-    ${rate ? `<g id="${id}-r" data-e="${id}-r"><rect x="${x - 38}" y="${y + 36}" width="76" height="9" fill="transparent"/><text x="${x}" y="${y + 43.5}" text-anchor="middle" class="r-t"><tspan class="r-d">↓</tspan> <tspan id="${id}-dl"></tspan><tspan class="r-u" dx="5">↑</tspan> <tspan id="${id}-ul"></tspan></text></g>` : ""}
+    ${rate ? `<g id="${id}-r" data-e="${id}-r"><rect x="${x - 38}" y="${y + 36}" width="76" height="9" fill="transparent"/><text x="${x}" y="${y + 43.5}" text-anchor="middle" class="r-t"><tspan class="r-d">↓</tspan> <tspan id="${id}-dl"></tspan><tspan class="r-u" dx="5">↑</tspan> <tspan id="${id}-ul"></tspan><tspan id="${id}-u" class="r-e" dx="2.5"></tspan></text></g>` : ""}
     ${band("b24", y + 41 + o, "2,4")}${band("b5", y + 50 + o, "5")}
     <g id="${id}-q" class="q" data-e="${id}-q" style="display:none"><rect x="${x + 9}" y="${y - 25}" width="28" height="12" rx="6"/><text id="${id}-q-v" x="${x + 23}" y="${y - 16.4}" text-anchor="middle"></text></g></g>`;
 }
@@ -150,6 +150,7 @@ ha-card{overflow:hidden;padding:14px 14px 12px;color:var(--primary-text-color);-
 .chip{cursor:pointer;background:var(--secondary-background-color,rgba(127,127,127,.12));border-radius:14px;padding:8px 6px 7px;text-align:center;min-width:0;transition:transform .15s}
 .chip:hover{transform:translateY(-1px)}
 .chip .v{display:flex;align-items:center;justify-content:center;gap:4px;font-size:.95rem;font-weight:650;white-space:nowrap}
+.chip .u{font-size:.68rem;font-weight:600;margin-left:-1px;color:var(--secondary-text-color)}
 .chip .k{font-size:.72rem;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .chip svg{width:15px;height:15px;flex:none;fill:none;stroke:var(--ic);stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
 #sc>svg{width:100%;height:auto;display:block}
@@ -193,7 +194,7 @@ text{font-family:var(--primary-font-family,Roboto,sans-serif)}
 .ap-n{font-size:12px;font-weight:700;fill:#78716c}
 .ap.on .ring{stroke:#0ea5e9}.ap.on .ap-n{fill:#292524}.ap.dead .ring{stroke:#ef4444}.ap.dead .ap-n{fill:#dc2626}
 .ap-t{font-size:8.6px;font-weight:700;fill:var(--primary-text-color);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
-.r-t{font-size:7.2px;font-weight:700;fill:var(--primary-text-color);paint-order:stroke;stroke:var(--bg);stroke-width:2.5px}.r-d{fill:#38bdf8}.r-u{fill:#a78bfa}
+.r-t{font-size:7.2px;font-weight:700;fill:var(--primary-text-color);paint-order:stroke;stroke:var(--bg);stroke-width:2.5px}.r-d{fill:#38bdf8}.r-u{fill:#a78bfa}.r-e{font-size:6px;font-weight:600;fill:var(--secondary-text-color)}
 .q rect{fill:#f59e0b}.q text{font-size:7px;font-weight:700;fill:#1c1917}
 .b-t{font-size:6.8px;font-weight:600;fill:var(--secondary-text-color)}
 .wave{fill:none;stroke:#0ea5e9;stroke-width:1.2;transform-box:fill-box;transform-origin:center;opacity:0}
@@ -212,7 +213,11 @@ const expand = (kind, o) => {
 const list = (v, name) => { if (v != null && !Array.isArray(v)) throw new Error(`${name} muss eine Liste sein / must be a list`); return v ?? []; };
 
 class UnifiFlowCard extends HTMLElement {
-  static getStubConfig() { return { entities: {}, gateway: { name: "Gateway" }, wans: [{ name: "WAN" }], switches: [] }; }
+  /* Neue Karte: gleich mit den gefundenen UniFi-Geräten füllen */
+  static async getStubConfig(hass) {
+    try { return (await detect(hass)).config; } catch { return { entities: {}, gateway: { name: "Gateway" }, wans: [{ name: "WAN" }], switches: [] }; }
+  }
+  static async getConfigElement() { await loadForm(); return document.createElement(`${TAG}-editor`); }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
   getCardSize() { return 9; }
 
@@ -224,6 +229,7 @@ class UnifiFlowCard extends HTMLElement {
       gateway: expand("gateway", c.gateway ?? {}),
       switches: list(c.switches, "switches").map((s) => ({ ...expand("switch", s), aps: list(s.aps, "aps").map((a) => expand("ap", a)) })),
     };
+    this._unit = c.rate_unit === "Mbit/s" ? "Mbit/s" : "MB/s";
     this._hold = (c.hold ?? 180) * 1000;
     this._last = {};
     this._b = false;
@@ -254,6 +260,20 @@ class UnifiFlowCard extends HTMLElement {
     const v = this._n(id);
     return v == null ? null : v * (RATE[this._s(id).attributes.unit_of_measurement] ?? 1);
   }
+  /* Mbit/s in der gewählten Anzeigeeinheit, ohne Einheit */
+  _speed(v) {
+    if (v == null) return "–";
+    if (this._unit === "MB/s") v /= 8;
+    return v < 0.005 ? "0" : this._num(v, v < 1 ? 2 : v < 100 ? 1 : 0);
+  }
+  /* Switches melden zwischendurch für beide Richtungen genau 0. Bis "hold" abläuft, gilt dann der letzte echte Wert. */
+  _pair(d, u) {
+    const v = [this._rate(d), this._rate(u)], key = `${d}|${u}`;
+    if (v.some((n) => n > 0)) return (this._last[key] = v);
+    if (v.every((n) => n == null)) return v;
+    const since = Math.max(...[d, u].map((id) => Date.parse(this._h.states[id]?.last_changed) || 0));
+    return Date.now() - since < this._hold ? this._last[key] ?? [null, null] : v;
+  }
   _temp(id) { const v = this._n(id); return v == null ? "" : `${Math.round(v)} ${this._s(id).attributes.unit_of_measurement ?? "°C"}`; }
 
   _build() {
@@ -261,7 +281,7 @@ class UnifiFlowCard extends HTMLElement {
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card>
       <div class="head"><div class="title">${esc(c.title ?? t.title)}</div><div class="mode" id="mode"><span class="dot"></span><span id="mode-t"></span></div></div>
-      <div class="chips">${CHIPS.map(([k, col, d]) => `<div class="chip" data-e="${k}" style="--ic:${col}"><div class="v"><svg viewBox="0 0 24 24"><path d="${d}"/></svg><span id="c-${k}">–</span></div><div class="k">${t[k]}</div></div>`).join("")}</div>
+      <div class="chips">${CHIPS.map(([k, col, d]) => `<div class="chip" data-e="${k}" style="--ic:${col}"><div class="v"><svg viewBox="0 0 24 24"><path d="${d}"/></svg><span id="c-${k}">–</span><span class="u" id="c-${k}-u"></span></div><div class="k">${t[k]}</div></div>`).join("")}</div>
       <div id="sc">${schematic(c, t)}</div>
       ${c.tiles.length ? `<div class="tiles">${c.tiles.map((x, i) => `<div class="chip" data-e="tile${i}"><div class="v" id="tile${i}">–</div><div class="k">${esc(x.name ?? x.entity)}</div></div>`).join("")}</div>` : ""}
     </ha-card>`;
@@ -320,9 +340,9 @@ class UnifiFlowCard extends HTMLElement {
     $("sc").style.setProperty("--led", mode[0] === "online" ? "#38bdf8" : mode[2]);
 
     const down = this._rate(e.download), up = this._rate(e.upload);
-    const mbit = (v) => (v == null ? "–" : v >= 1000 ? `${this._num(v / 1000, 1)} Gbit` : `${this._num(v, v < 100 ? 1 : 0)} Mbit`);
-    txt("c-download", mbit(down));
-    txt("c-upload", mbit(up));
+    const unit = this._unit;
+    txt("c-download", this._speed(down)); txt("c-download-u", unit);
+    txt("c-upload", this._speed(up)); txt("c-upload-u", unit);
     const lat = this._n(e.latency), cl = this._n(e.clients);
     txt("c-latency", lat == null ? "–" : `${Math.round(lat)} ms`);
     txt("c-clients", cl == null ? "–" : `${cl}`);
@@ -371,7 +391,8 @@ class UnifiFlowCard extends HTMLElement {
       cls(`sw${i}-c`, { warn: temp != null && temp >= warn });
       const upl = this._s(s.uplink)?.attributes.port;
       if (upl != null) gwPorts.add(+upl);
-      const on = alive !== false && (alive === true || ports != null);
+      /* Ohne eigene Entität (nur Gruppe) gilt der Switch als verbunden */
+      const on = alive !== false && (alive === true || ports != null || !(s.state || s.active_ports));
       cls(`up${i}`, { on, off: !on });
 
       const used = new Set(list(s.used_ports, "used_ports"));
@@ -382,10 +403,10 @@ class UnifiFlowCard extends HTMLElement {
         txt(`${id}-n`, dead ? "!" : n == null ? "–" : `${n}`);
         cls(`c${i}_${j}`, { on: ok && on, off: !(ok && on) });
         if (hasRate(a)) {
-          const dl = dead ? null : this._rate(a.download), ul = dead ? null : this._rate(a.upload);
-          const short = (v) => (v == null ? "–" : v >= 1000 ? `${this._num(v / 1000, 1)}G` : v < 0.05 ? "0" : this._num(v, v < 10 ? 1 : 0));
-          txt(`${id}-dl`, short(dl));
-          txt(`${id}-ul`, short(ul));
+          const [dl, ul] = dead ? [null, null] : this._pair(a.download, a.upload);
+          txt(`${id}-dl`, this._speed(dl));
+          txt(`${id}-ul`, this._speed(ul));
+          txt(`${id}-u`, unit);
           /* In halben Sekunden, damit die Animation nicht bei jeder kleinen Änderung springt */
           $(`c${i}_${j}`).style.setProperty("--fd", `${Math.max(0.5, Math.round(pace((dl ?? 0) + (ul ?? 0)) * 2) / 2)}s`);
         }
@@ -412,9 +433,12 @@ class UnifiFlowCard extends HTMLElement {
   }
 
   _tile(x) {
-    const ids = x.entities ?? [x.entity], v = ids.map((id) => this._n(id));
+    const ids = x.entities ?? [x.entity];
+    /* Datenraten in die Anzeigeeinheit umrechnen, außer die Kachel hat eine eigene Einheit */
+    const speed = x.unit == null && ids.every((id) => !this._s(id) || RATE[this._s(id).attributes.unit_of_measurement]);
+    const v = ids.map((id) => (speed ? this._rate(id) : this._n(id))).map((n) => (speed && n != null && this._unit === "MB/s" ? n / 8 : n));
     if (v.every((n) => n == null)) return this._s(ids[0])?.state ?? "–";
-    let u = x.unit ?? this._s(ids[v.findIndex((n) => n != null)]).attributes.unit_of_measurement ?? "";
+    const u = speed ? this._unit : x.unit ?? this._s(ids[v.findIndex((n) => n != null)]).attributes.unit_of_measurement ?? "";
     if (!x.sum) return v.map((n) => (n == null ? "–" : this._size(n, u, x))).join(" / ") + (this._u ? ` ${this._u}` : "");
     /* Eine Summe mit fehlendem Summanden wäre falsch */
     return v.some((n) => n == null) ? "–" : `${this._size(v.reduce((a, b) => a + b, 0), u, x)}${this._u ? ` ${this._u}` : ""}`;
@@ -427,9 +451,307 @@ class UnifiFlowCard extends HTMLElement {
   }
 }
 
+/* ---------- Automatische Erkennung ----------
+ * Liest die Entitätsliste von Home Assistant und verbindet die Integrationen über die MAC-Adresse.
+ * np = UniFi Network+ (unifi_network_plus), u = UniFi (unifi), gw = UniFi Gateway (unifi_gateway_rest) */
+const PLATFORM = { unifi_network_plus: "np", unifi: "u", unifi_gateway_rest: "gw" };
+const MAC = /(?:[0-9a-f]{2}:){5}[0-9a-f]{2}/i;
+const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length)));
+
+async function registry(hass) {
+  const [ents, devs] = await Promise.all(["entity", "device"].map((k) => hass.callWS({ type: `config/${k}_registry/list` })));
+  const devices = new Map(devs.map((d) => [d.id, d])), macs = new Map(), site = {}, off = {};
+  for (const e of ents) {
+    const p = PLATFORM[e.platform];
+    if (!p) continue;
+    const uid = String(e.unique_id), m = uid.match(MAC)?.[0] ?? (p === "gw" ? uid.match(/^[0-9a-f]{12}(?=_)/i)?.[0] : null);
+    const rest = m ? uid.split(m).map((x) => x.replace(/^[_-]|[_-]$/g, "")) : null;
+    const key = `${p}:${!m ? (p === "np" ? uid.slice(uid.indexOf("_") + 1) : uid) : p === "u" ? rest[0] : rest[1]}`;
+    if (!m) { if (!e.disabled_by) site[key] = e; continue; }
+    const mac = m.replace(/:/g, "").toLowerCase();
+    if (!macs.has(mac)) macs.set(mac, { mac, ids: {}, off: {}, devices: new Set() });
+    const d = macs.get(mac);
+    (e.disabled_by ? d.off : d.ids)[key] = e.entity_id;
+    /* Die Leitungen sind bei "gw" eigene Geräte mit der MAC des Gateways */
+    if (e.device_id && !/^gw:(wan|sfp)/.test(key)) d.devices.add(e.device_id);
+  }
+  for (const d of macs.values()) {
+    const list = [...d.devices].map((id) => devices.get(id)).filter(Boolean);
+    d.names = list.flatMap((x) => [x.name_by_user, x.name]).filter(Boolean);
+    d.name = list.find((x) => x.name_by_user)?.name_by_user ?? d.names[0];
+    d.model = list.find((x) => x.model)?.model;
+    d.get = (...keys) => keys.map((k) => d.ids[k]).find(Boolean);
+    d.has = (re) => Object.keys({ ...d.ids, ...d.off }).some((k) => re.test(k));
+    d.ports = Math.max(0, ...Object.keys({ ...d.ids, ...d.off }).map((k) => +(k.match(/^np:port(\d+)_/)?.[1] ?? 0)));
+  }
+  return { macs: [...macs.values()], site: (...keys) => keys.map((k) => site[k]?.entity_id).find(Boolean), sites: site };
+}
+
+const uplinkOf = (hass, d) => { const s = hass.states[d.get("np:uplink")]; return { name: s?.state, port: s?.attributes.port }; };
+const asGateway = (d) => clean({ name: d.name, cpu: d.get("np:cpu_percent", "gw:cpu", "u:cpu_utilization"), ram: d.get("np:memory_percent", "gw:memory", "u:memory_utilization"), temp: d.get("u:temperature-cpu", "gw:temp_cpu", "u:device_temperature"), firmware: d.get("np:firmware", "u:device_update"), ports: d.ports || null });
+const asSwitch = (d) => clean({ name: d.name, model: d.model, state: d.get("u:device_state"), active_ports: d.get("np:active_ports"), poe: d.get("np:poe_power_watts"), temp: d.get("u:device_temperature"), uplink: d.get("np:uplink"), ports: d.ports || null });
+function asAp(hass, reg, d) {
+  const up = uplinkOf(hass, d), sw = reg.macs.find((x) => x !== d && x.names.includes(up.name)), port = `np:port${up.port}`;
+  const band = {}, radios = Object.keys(d.ids).filter((k) => /^np:.*_channel_utilization$/.test(k)).sort();
+  /* Band am Kanal erkennen; ein abgeschaltetes Funkmodul bekommt den Platz, der übrig bleibt */
+  const rest = radios.filter((k) => { const ch = hass.states[d.ids[k]]?.attributes.channel; if (ch == null) return true; band[ch <= 14 ? "band24" : "band5"] ??= d.ids[k]; return false; });
+  for (const k of rest) { const free = ["band24", "band5"].find((b) => !band[b]); if (free) band[free] = d.ids[k]; }
+  return clean({
+    name: d.name, state: d.get("u:device_state"), clients: d.get("np:client_count", "u:device_clients"), uplink: d.get("np:uplink"), band24: band.band24, band5: band.band5, satisfaction: d.get("np:satisfaction_percent"),
+    /* Aus Sicht der Clients vertauscht, siehe BY_PREFIX.port */
+    download: sw?.ids[`${port}_upload`], upload: sw?.ids[`${port}_download`],
+  });
+}
+
+async function detect(hass) {
+  const reg = await registry(hass), de = String(hass.language ?? "de").startsWith("de");
+  const isAp = (d) => d.has(/^np:.*_channel_utilization$/), isSw = (d) => d.has(/^np:active_ports$/);
+  const aps = reg.macs.filter(isAp), sws = reg.macs.filter((d) => isSw(d) && !isAp(d));
+  const gw = reg.macs.find((d) => !isAp(d) && !isSw(d) && (d.has(/^gw:internet$/) || (d.has(/^np:cpu_percent$/) && !d.has(/^np:uplink$/))));
+  if (!gw && !aps.length && !sws.length) throw new Error("unifi");
+  const g = (...k) => gw?.get(...k), S = reg.site;
+  let hidden = 0;
+  const seen = new Set();
+  const groups = sws.map((d) => {
+    const mine = aps.map((a) => ({ a, up: uplinkOf(hass, a) })).filter((x) => !seen.has(x.a) && d.names.includes(x.up.name)).sort((x, y) => (x.up.port ?? 0) - (y.up.port ?? 0));
+    mine.forEach((x) => { seen.add(x.a); if (["upload", "download"].some((k) => d.off[`np:port${x.up.port}_${k}`])) hidden++; });
+    return { ...asSwitch(d), aps: mine.map((x) => asAp(hass, reg, x.a)) };
+  }).sort((a, b) => b.aps.length - a.aps.length);
+  /* Ohne Access Points nur, solange Platz ist */
+  const switches = groups.filter((s, i) => s.aps.length || i < 4);
+  const loose = aps.filter((a) => !seen.has(a));
+  if (loose.length) switches.push({ name: de ? "Direkt" : "Direct", aps: loose.map((a) => asAp(hass, reg, a)) });
+
+  const link1 = g("gw:wan_up") ?? S("np:wan1_link"), link2 = g("gw:wan2_up") ?? S("np:wan2_link");
+  const wans = [clean({ name: "INTERNET · WAN", link: link1, active: g("gw:wan_active"), info: S("np:isp_name") ?? g("gw:isp"), availability: S("np:wan_availability") ?? g("gw:wan_availability") })];
+  if (link2) wans.push(clean({ name: "WAN2", short: "WAN2", backup: true, link: link2, active: g("gw:wan2_active"), latency: g("gw:wan2_latency") }));
+  const wlans = Object.keys(reg.sites).filter((k) => /^np:wlan_/.test(k)).map((k) => ({ id: k.slice(8), e: reg.sites[k] }));
+  if (!wlans.length) wlans.push(...Object.keys(reg.sites).filter((k) => /^u:wlan-/.test(k)).map((k) => ({ id: k.slice(7), e: reg.sites[k] })));
+  const wlanName = (e) => String(e.name ?? e.original_name ?? "").replace(/^(WLAN|WiFi|Wi-Fi) /i, "") || hass.states[e.entity_id]?.attributes.friendly_name || e.entity_id;
+  const poe = switches.map((s) => s.poe).filter(Boolean), speed = [S("np:speedtest_download") ?? g("gw:speedtest_download"), S("np:speedtest_upload") ?? g("gw:speedtest_upload")].filter(Boolean);
+  const usage = S("np:monthly_usage");
+  return {
+    hidden,
+    config: clean({
+      entities: clean({ download: S("np:wan_download") ?? g("gw:wan_throughput_rx"), upload: S("np:wan_upload") ?? g("gw:wan_throughput_tx"), latency: S("np:wan_latency") ?? g("gw:internet_latency", "gw:wan_latency"), clients: S("np:connected_clients") ?? g("gw:clients"), internet: g("gw:internet"), failover: g("gw:failover"), threats: g("gw:ips_threats") }),
+      wans, wlans: wlans.slice(0, 4).map(({ id, e }) => clean({ entity: e.entity_id, name: wlanName(e), clients: S(`u:wlan_clients-${id}`) })),
+      gateway: gw ? asGateway(gw) : { name: "Gateway" }, switches,
+      tiles: [speed.length && { name: "Speedtest", entities: speed, decimals: 0 }, usage && { name: de ? "Volumen Monat" : "Monthly usage", entity: usage }, poe.length && { name: de ? "PoE gesamt" : "PoE total", entities: poe, sum: true }].filter(Boolean),
+    }),
+  };
+}
+
+/* ---------- Editor ---------- */
+/* ha-form wird von Home Assistant erst mit dem ersten eigenen Karteneditor geladen */
+async function loadForm() {
+  if (customElements.get("ha-form")) return;
+  const h = await window.loadCardHelpers?.();
+  const el = await h?.createCardElement({ type: "entity", entity: "sun.sun" });
+  await el?.constructor.getConfigElement?.();
+}
+
+const ED = {
+  de: {
+    auto: "Automatisch einrichten", autoHint: "Sucht UniFi-Geräte und füllt die Karte. Am besten mit der Integration UniFi Network+.", replace: "Die jetzigen Einstellungen der Karte werden ersetzt. Fortfahren?",
+    ok: (s, a) => `Gefunden: ${s} Switches, ${a} Access Points.`, hidden: (n) => ` Bei ${n} Access Points sind die Durchsatz-Sensoren am Switch-Port deaktiviert. Aktiviere sie in UniFi Network+ und richte die Karte danach noch einmal ein.`, none: "Keine UniFi-Geräte gefunden. Du kannst alles von Hand eintragen.", fail: "Die Geräteliste ließ sich nicht lesen. Dafür brauchst du ein Administratorkonto.",
+    general: "Allgemein", internet: "Internet", wans: "Internetleitungen", wlans: "WLANs", gateway_s: "Gateway", switches: "Switches und Access Points", aps: "Access Points", tiles: "Kacheln", add: "Hinzufügen", up: "Nach oben", down_: "Nach unten", del: "Entfernen", fresh: "Neu",
+    device: "Gerät", deviceHint: "Gerät wählen, um die Felder darunter automatisch zu füllen", title: "Titel", rate_unit: "Einheit für Datenraten", language: "Sprache", temp_warn: "Switch-Temperatur orange ab", satisfaction_warn: "WLAN-Warnung unter", hold: "Letzten Wert halten",
+    download: "Download", upload: "Upload", latency: "Latenz", clients: "Clients", internet_e: "Internet verbunden", failover: "Failover aktiv", threats: "Angriffe letzte Stunde",
+    name: "Name", link: "Verbindung", active: "Leitung aktiv", info: "Zusatztext (z. B. Anbieter)", availability: "Verfügbarkeit", backup: "Reserveleitung", short: "Kurzname im Status", entity: "Entität", entities: "Entitäten",
+    cpu: "CPU", ram: "RAM", temp: "Temperatur", firmware: "Firmware-Update", ports: "Anzahl Ports", used_ports: "Weitere belegte Ports (z. B. 8, 9)", model: "Modell", state: "Zustand", active_ports: "Aktive Ports", poe: "PoE-Leistung", uplink: "Uplink",
+    band24: "Kanalauslastung 2,4 GHz", band5: "Kanalauslastung 5 GHz", satisfaction: "Zufriedenheit", sum: "Werte addieren", unit: "Eigene Einheit", decimals: "Nachkommastellen", apDl: "Download (Switch-Port: Upload)", apUl: "Upload (Switch-Port: Download)",
+  },
+  en: {
+    auto: "Set up automatically", autoHint: "Finds UniFi devices and fills in the card. Works best with the UniFi Network+ integration.", replace: "This replaces the current settings of the card. Continue?",
+    ok: (s, a) => `Found ${s} switches and ${a} access points.`, hidden: (n) => ` The throughput sensors of the switch port are disabled for ${n} access points. Enable them in UniFi Network+ and run the setup again.`, none: "No UniFi devices found. You can fill in everything by hand.", fail: "The device list could not be read. This needs an administrator account.",
+    general: "General", internet: "Internet", wans: "Internet uplinks", wlans: "Wi-Fi networks", gateway_s: "Gateway", switches: "Switches and access points", aps: "Access points", tiles: "Tiles", add: "Add", up: "Move up", down_: "Move down", del: "Remove", fresh: "New",
+    device: "Device", deviceHint: "Pick a device to fill in the fields below", title: "Title", rate_unit: "Unit for data rates", language: "Language", temp_warn: "Switch temperature orange from", satisfaction_warn: "Wi-Fi warning below", hold: "Keep last value for",
+    download: "Download", upload: "Upload", latency: "Latency", clients: "Clients", internet_e: "Internet connected", failover: "Failover active", threats: "Threats last hour",
+    name: "Name", link: "Link", active: "Uplink active", info: "Extra text (e.g. provider)", availability: "Availability", backup: "Backup uplink", short: "Short name in status", entity: "Entity", entities: "Entities",
+    cpu: "CPU", ram: "RAM", temp: "Temperature", firmware: "Firmware update", ports: "Number of ports", used_ports: "Other ports in use (e.g. 8, 9)", model: "Model", state: "State", active_ports: "Active ports", poe: "PoE power", uplink: "Uplink",
+    band24: "Channel utilization 2.4 GHz", band5: "Channel utilization 5 GHz", satisfaction: "Satisfaction", sum: "Add up values", unit: "Own unit", decimals: "Decimals", apDl: "Download (switch port: upload)", apUl: "Upload (switch port: download)",
+  },
+};
+
+const F = {
+  text: (name, label) => ({ name, label, selector: { text: {} } }),
+  bool: (name) => ({ name, selector: { boolean: {} } }),
+  num: (name, min, max, unit) => ({ name, selector: { number: { min, max, mode: "box", ...(unit && { unit_of_measurement: unit }) } } }),
+  ent: (name, domain = "sensor", label) => ({ name, label, selector: { entity: { filter: [].concat(domain).map((d) => ({ domain: d })) } } }),
+  pick: (name, options) => ({ name, selector: { select: { mode: "dropdown", options } } }),
+  device: { name: "device", selector: { device: { filter: Object.keys(PLATFORM).map((integration) => ({ integration })) } } },
+  grid: (...schema) => ({ type: "grid", name: "", schema }),
+};
+const YES = ["binary_sensor", "sensor"];
+const SCHEMA = {
+  general: [F.text("title"), F.grid(F.pick("rate_unit", ["MB/s", "Mbit/s"]), F.pick("language", [{ value: "de", label: "Deutsch" }, { value: "en", label: "English" }]), F.num("temp_warn", 0, 120, "°C"), F.num("satisfaction_warn", 0, 100, "%"), F.num("hold", 0, 3600, "s"))],
+  internet: [F.grid(F.ent("download"), F.ent("upload"), F.ent("latency"), F.ent("clients"), F.ent("internet", YES, "internet_e"), F.ent("failover", YES), F.ent("threats"))],
+  wans: [F.grid(F.text("name"), F.text("short"), F.ent("link", YES), F.ent("active", YES), F.ent("info"), F.ent("availability"), F.ent("latency"), F.bool("backup"))],
+  wlans: [F.ent("entity", ["switch", ...YES]), F.grid(F.text("name"), F.ent("clients"))],
+  gateway: [F.device, F.grid(F.text("name"), F.ent("cpu"), F.ent("ram"), F.ent("temp"), F.ent("firmware", "update"), F.num("ports", 0, 52), F.text("used_ports"))],
+  switches: [F.device, F.grid(F.text("name"), F.text("model"), F.ent("state", YES), F.ent("active_ports"), F.ent("poe"), F.ent("temp"), F.ent("uplink"), F.num("ports", 0, 52), F.text("used_ports"))],
+  aps: [F.device, F.grid(F.text("name"), F.ent("state", YES), F.ent("clients"), F.ent("satisfaction"), F.ent("download", "sensor", "apDl"), F.ent("upload", "sensor", "apUl"), F.ent("band24"), F.ent("band5"), F.ent("uplink"))],
+  tiles: [F.text("name"), { name: "entities", selector: { entity: { multiple: true } } }, F.grid(F.bool("sum"), F.text("unit"), F.num("decimals", 0, 4))],
+};
+const DEFAULTS = { rate_unit: "MB/s", temp_warn: 70, satisfaction_warn: 80, hold: 180 };
+const KIND = { gateway: "gateway", switches: "switch", aps: "ap" };
+
+const ED_CSS = `
+:host{display:block}
+.auto{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.hint{font-size:.85rem;color:var(--secondary-text-color)}
+button{font:inherit;color:var(--primary-color);background:none;border:1px solid var(--divider-color,rgba(127,127,127,.3));border-radius:10px;padding:8px 14px;cursor:pointer}
+button:hover{background:var(--secondary-background-color,rgba(127,127,127,.12))}
+button.main{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent;font-weight:600}
+button.i{padding:2px 9px;border:none;font-size:1.05rem;color:var(--secondary-text-color)}button:disabled{opacity:.3;cursor:default}
+details{border:1px solid var(--divider-color,rgba(127,127,127,.3));border-radius:12px;margin:8px 0}
+summary{display:flex;align-items:center;gap:4px;padding:10px 12px;cursor:pointer;font-weight:600;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"›";width:14px;font-size:1.2rem;line-height:1;transition:transform .15s;color:var(--secondary-text-color)}details[open]>summary::before{transform:rotate(90deg)}
+summary span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.body{padding:4px 12px 12px}.sub{margin:14px 0 4px;font-weight:600}
+`;
+
+class UnifiFlowCardEditor extends HTMLElement {
+  constructor() { super(); this.attachShadow({ mode: "open" }); this._open = new Set(); this._forms = []; }
+  set hass(h) { this._h = h; this._forms.forEach((f) => (f.el.hass = h)); if (this._cfg && !this._ready) this._draw(); }
+  setConfig(c) {
+    /* Eigene Änderung kommt zurück: nur Daten auffrischen, damit der Cursor im Feld bleibt */
+    const same = JSON.stringify(c) === this._sent;
+    this._cfg = c;
+    if (this._h && !same) this._draw();
+  }
+  get _t() { return ED[String(this._h?.language ?? "de").startsWith("de") ? "de" : "en"]; }
+  _emit(c, redraw) {
+    this._cfg = c;
+    this._sent = JSON.stringify(c);
+    this.dispatchEvent(Object.assign(new Event("config-changed", { bubbles: true, composed: true }), { detail: { config: c } }));
+    if (redraw) this._draw(); else this._forms.forEach((f) => (f.el.data = f.data()));
+  }
+  _get(path) { return path.reduce((o, k) => o?.[k], this._cfg); }
+  /* Kopie der Einstellungen mit neuem Wert an der Stelle "path" */
+  _set(path, value, redraw) {
+    const put = (o, [k, ...rest]) => { const n = Array.isArray(o) ? [...o] : { ...o }; n[k] = rest.length ? put(n[k] ?? {}, rest) : value; return n; };
+    this._emit(path.length ? put(this._cfg, path) : value, redraw);
+  }
+  /* prefix/port in einzelne Entitäten auflösen, damit der Editor sie zeigen und ändern kann */
+  _plain(kind, o) {
+    if (!o || !(o.prefix || o.port) || !KIND[kind]) return o ?? {};
+    const { prefix, port, ...rest } = expand(KIND[kind], o);
+    return Object.fromEntries(Object.entries(rest).filter(([k, v]) => k in o || this._h.states[v]));
+  }
+
+  _form(kind, path, label) {
+    const el = document.createElement("ha-form"), t = this._t;
+    const data = () => {
+      const d = { ...(kind === "general" ? DEFAULTS : {}), ...this._plain(kind, this._get(path)) };
+      if (Array.isArray(d.used_ports)) d.used_ports = d.used_ports.join(", ");
+      if (kind === "tiles" && d.entity) { d.entities = [d.entity]; delete d.entity; }
+      return d;
+    };
+    Object.assign(el, { hass: this._h, schema: SCHEMA[kind], data: data(), computeLabel: (s) => t[s.label ?? s.name] ?? s.name, computeHelper: (s) => (s.name === "device" ? t.deviceHint : undefined) });
+    el.addEventListener("value-changed", async (ev) => {
+      ev.stopPropagation();
+      let { device, ...v } = ev.detail.value;
+      if (device) v = { ...v, ...(await this._fromDevice(kind, device)) };
+      if (v.used_ports != null) v.used_ports = Array.isArray(v.used_ports) ? v.used_ports : (String(v.used_ports).match(/\d+/g) ?? []).map(Number);
+      if (kind === "tiles" && v.entities?.length === 1) { v.entity = v.entities[0]; delete v.entities; }
+      if (kind === "general") for (const [k, x] of Object.entries(DEFAULTS)) if (v[k] === x && !(k in this._cfg)) delete v[k];
+      const aps = v.aps, noUnit = kind === "tiles" && this._get(path)?.unit === "" && !v.unit;
+      v = clean(v);
+      if (noUnit) v.unit = "";
+      if (v.backup === false) delete v.backup;
+      if (v.sum === false) delete v.sum;
+      if (aps) v.aps = aps;
+      this._set(path, v, !!device);
+      if (label) label.textContent = this._name(v);
+    });
+    this._forms.push({ el, data });
+    return el;
+  }
+  async _fromDevice(kind, id) {
+    try {
+      const reg = await registry(this._h), d = reg.macs.find((x) => x.devices.has(id));
+      return !d ? {} : kind === "aps" ? asAp(this._h, reg, d) : kind === "switches" ? asSwitch(d) : asGateway(d);
+    } catch { return {}; }
+  }
+  _name(o) { return o?.name || o?.entity || this._t.fresh; }
+
+  _section(key, title, ...children) {
+    const d = document.createElement("details"), s = document.createElement("summary"), b = document.createElement("div"), l = document.createElement("span");
+    l.textContent = title; b.className = "body"; s.append(l);
+    d.open = this._open.has(key);
+    /* Formulare erst beim Aufklappen bauen: bei vielen Geräten wären es sonst Hunderte Auswahlfelder */
+    const fill = () => { if (d.open && !b.childNodes.length) b.append(...children.map((c) => c(l))); };
+    d.addEventListener("toggle", () => { this._open[d.open ? "add" : "delete"](key); fill(); });
+    fill();
+    d.append(s, b);
+    return d;
+  }
+  _button(text, fn, cls = "", tip) {
+    const b = document.createElement("button");
+    Object.assign(b, { type: "button", textContent: text, className: cls });
+    if (tip) { b.title = tip; b.setAttribute("aria-label", tip); }
+    b.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
+    return b;
+  }
+  _list(kind, path, max = Infinity) {
+    const t = this._t, box = document.createElement("div"), items = this._get(path) ?? [], key = path.join(".");
+    /* Aufgeklappte Einträge gehören zu ihrer Position; nach dem Umsortieren klappt alles darunter zu */
+    const change = (list) => { [...this._open].forEach((k) => k.startsWith(`${key}.`) && this._open.delete(k)); this._set(path, list, true); };
+    items.forEach((it, i) => {
+      const p = [...path, i];
+      const el = this._section(p.join("."), this._name(it), (l) => this._form(kind, p, l), ...(kind === "switches" ? [() => { const h = document.createElement("div"); h.className = "sub"; h.textContent = t.aps; return h; }, () => this._list("aps", [...p, "aps"])] : []));
+      const swap = (j) => { const n = [...items]; [n[i], n[j]] = [n[j], n[i]]; change(n); };
+      const up = this._button("↑", () => swap(i - 1), "i", t.up), dn = this._button("↓", () => swap(i + 1), "i", t.down_);
+      up.disabled = !i; dn.disabled = i === items.length - 1;
+      el.querySelector("summary").append(up, dn, this._button("✕", () => change(this._get(path).filter((_, j) => j !== i)), "i", t.del));
+      box.append(el);
+    });
+    if (items.length < max) box.append(this._button(`+ ${t.add}`, () => {
+      this._open.add(`${key}.${items.length}`);
+      this._set(path, [...(this._get(path) ?? []), kind === "switches" ? { name: "Switch", aps: [] } : kind === "aps" ? { name: "Access Point" } : kind === "wans" ? { name: items.length ? "WAN2" : "WAN", ...(items.length && { backup: true }) } : kind === "tiles" ? { name: t.fresh, entities: [] } : {}], true);
+    }));
+    return box;
+  }
+
+  _draw() {
+    this._ready = true;
+    this._forms = [];
+    const t = this._t, root = this.shadowRoot, css = document.createElement("style"), auto = document.createElement("div"), hint = document.createElement("div");
+    css.textContent = ED_CSS;
+    auto.className = "auto"; hint.className = "hint"; hint.id = "hint";
+    hint.textContent = this._msg ?? t.autoHint;
+    auto.append(this._button(t.auto, () => this._auto(), "main"), hint);
+    const sec = (key, title, ...c) => this._section(key, title, ...c);
+    root.replaceChildren(css, auto,
+      sec("general", t.general, () => this._form("general", [])),
+      sec("internet", t.internet, () => this._form("internet", ["entities"])),
+      sec("wans", t.wans, () => this._list("wans", ["wans"], 2)),
+      sec("wlans", t.wlans, () => this._list("wlans", ["wlans"], 4)),
+      sec("gateway", t.gateway_s, () => this._form("gateway", ["gateway"])),
+      sec("switches", t.switches, () => this._list("switches", ["switches"])),
+      sec("tiles", t.tiles, () => this._list("tiles", ["tiles"])));
+  }
+  async _auto() {
+    const t = this._t;
+    if (this._cfg.switches?.length && !window.confirm(t.replace)) return;
+    try {
+      const { config, hidden } = await detect(this._h), keep = Object.fromEntries(["type", "title", "language", "rate_unit", "temp_warn", "satisfaction_warn", "hold", "grid_options", "layout_options", "view_layout", "visibility"].filter((k) => k in this._cfg).map((k) => [k, this._cfg[k]]));
+      this._msg = t.ok(config.switches?.filter((s) => s.state || s.active_ports).length ?? 0, config.switches?.reduce((n, s) => n + s.aps.length, 0) ?? 0) + (hidden ? t.hidden(hidden) : "");
+      this._open.clear();
+      this._emit({ ...keep, ...config }, true);
+    } catch (e) {
+      this._msg = e?.message === "unifi" ? t.none : t.fail;
+      this._draw();
+    }
+  }
+}
+
 if (!customElements.get(TAG)) customElements.define(TAG, UnifiFlowCard);
+if (!customElements.get(`${TAG}-editor`)) customElements.define(`${TAG}-editor`, UnifiFlowCardEditor);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === TAG)) {
-  window.customCards.push({ type: TAG, name: "UniFi Flow Card", description: "UniFi-Netzwerk mit Gateway, Switches und Access Points als animiertes Schema", preview: false, documentationURL: "https://github.com/pumabaer/HA-Unifi-Card" });
+  window.customCards.push({ type: TAG, name: "UniFi Flow Card", description: "UniFi-Netzwerk mit Gateway, Switches und Access Points als animiertes Schema", preview: true, documentationURL: "https://github.com/pumabaer/HA-Unifi-Card" });
 }
 console.info(`%c UNIFI-FLOW-CARD %c ${CARD_VERSION} `, "background:#0ea5e9;color:#fff;font-weight:700", "background:#334155;color:#fff");

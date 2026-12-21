@@ -20,7 +20,7 @@ Gleicher Stil wie die [Heatpump Duo Card](https://github.com/pumabaer/ha-heatpum
 - **Internetleitungen:** Die Punkte laufen auf der aktiven Leitung, umso schneller, je höher der Durchsatz ist.
 - **Gateway und Switches:** CPU, RAM, Temperatur, PoE-Leistung und aktive Ports. Blau sind die Ports, an denen ein Gerät aus der Karte hängt.
 - **Access Points:** Clients im Kreis, darunter die Kanalauslastung für 2,4 und 5 GHz (grün unter 40 %, orange unter 70 %, sonst rot). Grau = keine Clients, rotes `!` = getrennt.
-- **Durchsatz je Access Point (optional):** `↓` und `↑` in Mbit/s aus Sicht der Clients, gemessen am Switch-Port. Die Punkte im Kabel laufen dann umso schneller, je mehr übertragen wird.
+- **Durchsatz je Access Point (optional):** `↓` und `↑` aus Sicht der Clients, gemessen am Switch-Port. Die Punkte im Kabel laufen dann umso schneller, je mehr übertragen wird.
 - **Warnung (optional):** Ein oranges Schild am Access Point zeigt die Zufriedenheit, wenn sie unter 80 % fällt.
 - **Optional:** Angriffe der letzten Stunde, WLANs und frei wählbare Kacheln.
 
@@ -32,7 +32,21 @@ Die Punkte in den Kabeln vom Gateway zu den Switches bedeuten nur „verbunden�
 
 **Manuell:** `dist/unifi-flow-card.js` nach `/config/www/` kopieren und `/local/unifi-flow-card.js` als Ressource (*JavaScript-Modul*) eintragen.
 
-### Konfiguration
+### Einrichtung
+
+Karte *UniFi Flow Card* im Dashboard hinzufügen. Sie sucht die UniFi-Geräte selbst und ordnet jeden Access Point seinem Switch zu. Ändern lässt sich danach alles im Karteneditor, auch ohne YAML. **Automatisch einrichten** startet die Suche neu und ersetzt dabei die Einstellungen der Karte.
+
+![Editor](images/editor.png)
+
+Die Suche nutzt diese Integrationen:
+
+- [UniFi Network+](https://github.com/42bios/unifi-network-plus) (nötig für Switches, Access Points und deren Verkabelung)
+- [UniFi Network](https://www.home-assistant.io/integrations/unifi/) (Zustand, Temperatur, Clients je WLAN)
+- [UniFi Gateway](https://github.com/LayerTM/unifi-ucg-fiber-ha) (Internetstatus, Failover, zweite Leitung, Angriffe)
+
+Berücksichtigt werden nur aktivierte Entitäten. Alles andere lässt sich im Editor von Hand eintragen, auch mit Entitäten anderer Integrationen.
+
+### Konfiguration in YAML
 
 ```yaml
 type: custom:unifi-flow-card
@@ -95,10 +109,11 @@ Der belegte Port kommt aus dem Attribut `port` des Uplink-Sensors. Weitere Ports
 | `wans` | Höchstens zwei Leitungen: `name`, `link`, `info`, `availability`, `latency` (nur an der Leitung in Bereitschaft sichtbar), `active` (optional), `backup: true`, `short` (Name im Status) |
 | `wlans` | Bis zu vier: `entity`, `name`, `clients` (optional) |
 | `switches` | Am besten bis zu vier. Die Access Points verteilen sich von selbst auf Reihen |
-| `tiles` | `entity` oder `entities` (Liste), dazu `name`, `unit`, `decimals`; `sum: true` addiert die Liste |
+| `tiles` | `entity` oder `entities` (Liste), dazu `name`, `unit` (schaltet die Umrechnung ab), `decimals`; `sum: true` addiert die Liste |
+| `rate_unit` | Einheit aller Datenraten: `MB/s` (Standard) oder `Mbit/s`. Andere Einheiten der Sensoren werden umgerechnet |
 | `temp_warn` | Ab dieser Switch-Temperatur wird der Wert orange (Standard: 70) |
 | `satisfaction_warn` | Unter dieser Zufriedenheit (in %) erscheint das Schild am Access Point (Standard: 80) |
-| `hold` | So viele Sekunden bleibt der letzte Wert stehen, wenn eine Entität kurz ausfällt (Standard: 180) |
+| `hold` | So viele Sekunden bleibt der letzte Wert stehen, wenn eine Entität kurz ausfällt oder ein Switch-Port für beide Richtungen genau 0 meldet (Standard: 180) |
 | `language` | `de` oder `en` (Standard: Sprache von Home Assistant) |
 
 **Aktive Leitung:** Zuerst zählt `active` der Leitungen, dann `entities.failover`. Fehlt beides, gilt das Backup als aktiv, sobald die Hauptleitung getrennt und das Backup verbunden ist.
@@ -109,6 +124,7 @@ Animated UniFi network schematic for Home Assistant: internet uplinks → gatewa
 Display only: tapping opens the entity details, the card never switches anything.
 
 Install it through HACS as a custom repository (type *Dashboard*), or copy `dist/unifi-flow-card.js` to `/config/www/` and add it as a JavaScript module resource.
-See the YAML example above. `prefix` expands to the **German** entity names of *UniFi Network+*; with other names set `cpu`, `ram`, `uplink`, `active_ports`, `poe`, `clients`, `band24`, `band5` and `satisfaction` directly.
+Then add the *UniFi Flow Card* to a dashboard: it finds the UniFi devices by itself (best with *UniFi Network+*, plus *UniFi Network* and *UniFi Gateway*) and everything can be changed in the visual editor. Data rates are shown in MB/s, or set `rate_unit: Mbit/s`.
+For YAML see the example above. `prefix` expands to the **German** entity names of *UniFi Network+*; with other names set `cpu`, `ram`, `uplink`, `active_ports`, `poe`, `clients`, `band24`, `band5` and `satisfaction` directly.
 For throughput per access point set `port` (the switch port it hangs on, swapped to the clients' point of view) or `download` and `upload` directly.
 Dots on the internet uplink and in access point cables with throughput run faster with more traffic; elsewhere they only mean "connected".
