@@ -3,14 +3,16 @@
  * https://github.com/pumabaer/HA-Unifi-Card
  * MIT License
  */
-const CARD_VERSION = "2026.12.0";
+const CARD_VERSION = "2026.12.1";
 const TAG = "unifi-flow-card";
 
 /* Entitätsnamen, die sich aus "prefix" ergeben (deutsche Namen der Integration UniFi Network+) */
 const BY_PREFIX = {
   gateway: { cpu: "cpu", ram: "arbeitsspeicher" },
   switch: { uplink: "uplink", active_ports: "aktive_ports", poe: "poe_leistung" },
-  ap: { uplink: "uplink", clients: "clients", band24: "wifi0_kanalauslastung", band5: "wifi1_kanalauslastung" },
+  ap: { uplink: "uplink", clients: "clients", band24: "wifi0_kanalauslastung", band5: "wifi1_kanalauslastung", satisfaction: "zufriedenheit" },
+  /* Port am Switch, aus Sicht der Clients: UniFi Network+ nennt "Download", was der Switch vom AP empfängt – also vertauscht */
+  port: { download: "upload", upload: "download" },
 };
 
 const TEXT = {
@@ -32,6 +34,8 @@ const GONE = ["unavailable", "unknown", "none", ""];
 const ONLINE = ["on", "connected", "online", "home", "up", "true", "1"];
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const cut = (s, n) => { s = String(s ?? ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+/* Laufzeit der Punkte: 0 Mbit/s = 4 s, ab 1 Gbit/s = 0,6 s */
+const pace = (v) => Math.max(0.6, 4 - 1.13 * Math.log10(1 + v));
 const load = (v) => (v < 40 ? "#22c55e" : v < 70 ? "#f59e0b" : "#ef4444");
 /* Faktor nach Mbit/s */
 const RATE = { "bit/s": 1e-6, "kbit/s": 1e-3, "Mbit/s": 1, "Gbit/s": 1e3, "B/s": 8e-6, "kB/s": 8e-3, "MB/s": 8, "GB/s": 8e3, "KiB/s": 0.008192, "MiB/s": 8.388608, "GiB/s": 8589.934592 };
@@ -56,19 +60,25 @@ function portGrid(id, x, y, n, width) {
 }
 const box = (x, y, w, h, r) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="url(#dev)" class="devb" filter="url(#sh)"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="url(#gloss)" opacity=".4"/>`;
 const meter = (id, x, y, l, c) => `<g id="${id}"><text x="${x}" y="${y}" class="d-s">${l}</text><rect x="${x + 22}" y="${y - 5}" width="52" height="5" rx="2.5" class="trk2"/><rect id="${id}-b" x="${x + 22}" y="${y - 5}" width="0" height="5" rx="2.5" fill="${c}" class="bar"/><text id="${id}-v" x="${x + 79}" y="${y}" class="d-v"></text></g>`;
-function apSvg(id, x, y, name) {
+function apSvg(id, x, y, name, rate) {
+  const o = rate ? RATE_H : 0;
   const band = (k, yy, l) => `<g id="${id}-${k}"><text x="${x - 37}" y="${yy + 3}" class="b-t">${l}</text><rect x="${x - 22}" y="${yy - 1.6}" width="30" height="4" rx="2" class="trk"/><rect id="${id}-${k}-b" x="${x - 22}" y="${yy - 1.6}" width="0" height="4" rx="2" class="bar"/><text id="${id}-${k}-v" x="${x + 37}" y="${yy + 3}" text-anchor="end" class="b-t"></text></g>`;
   return `<g class="ap" id="${id}" data-e="${id}"><circle cx="${x}" cy="${y}" r="21" class="wave"/><circle cx="${x}" cy="${y}" r="21" class="wave w2"/>
     <circle cx="${x}" cy="${y}" r="21" fill="url(#apG)" class="apb" filter="url(#sh)"/><circle cx="${x}" cy="${y}" r="13.5" class="ring"/>
     <text id="${id}-n" x="${x}" y="${y + 4}" text-anchor="middle" class="ap-n"></text>
     <text x="${x}" y="${y + 33}" text-anchor="middle" class="ap-t">${esc(cut(name, 15))}</text>
-    ${band("b24", y + 41, "2,4")}${band("b5", y + 50, "5")}</g>`;
+    ${rate ? `<g id="${id}-r" data-e="${id}-r"><rect x="${x - 38}" y="${y + 36}" width="76" height="9" fill="transparent"/><text x="${x}" y="${y + 43.5}" text-anchor="middle" class="r-t"><tspan class="r-d">↓</tspan> <tspan id="${id}-dl"></tspan><tspan class="r-u" dx="5">↑</tspan> <tspan id="${id}-ul"></tspan></text></g>` : ""}
+    ${band("b24", y + 41 + o, "2,4")}${band("b5", y + 50 + o, "5")}
+    <g id="${id}-q" class="q" data-e="${id}-q" style="display:none"><rect x="${x + 9}" y="${y - 25}" width="28" height="12" rx="6"/><text id="${id}-q-v" x="${x + 23}" y="${y - 16.4}" text-anchor="middle"></text></g></g>`;
 }
+
+const hasRate = (a) => !!(a.download || a.upload);
 
 /* ---------- Anordnung ----------
  * Jeder Switch bekommt so viele Spalten, wie seine APs brauchen; es kommen Reihen dazu, bis alles in vier Spalten passt. */
-const LEFT = 12, WIDTH = 464, GAP = 8, SW_Y = 196, AP_Y = 289, ROW_H = 91;
+const LEFT = 12, WIDTH = 464, GAP = 8, SW_Y = 196, AP_Y = 289, RATE_H = 11;
 function layout(switches) {
+  const o = switches.some((s) => s.aps.some(hasRate)) ? RATE_H : 0, ROW_H = 91 + o;
   const max = Math.max(4, switches.length);
   const cols = (rows) => switches.map((s) => Math.max(1, Math.ceil(s.aps.length / rows)));
   let rows = 1;
@@ -85,7 +95,7 @@ function layout(switches) {
     return r;
   });
   const used = Math.max(0, ...sw.flatMap((s) => s.aps.map((a) => a.row + 1)));
-  return { sw, height: !switches.length ? 162 : used ? AP_Y + (used - 1) * ROW_H + 58 : SW_Y + 58 };
+  return { sw, height: !switches.length ? 162 : used ? AP_Y + (used - 1) * ROW_H + 58 + o : SW_Y + 58 };
 }
 
 function schematic(c, t) {
@@ -99,7 +109,7 @@ function schematic(c, t) {
     <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-opacity=".28"/></filter>
   </defs>
   ${c.entities.threats ? `<g data-e="threats"><text x="14" y="18" class="cap">${t.protection}</text><text x="14" y="33" class="big" id="thr"></text><text x="14" y="43" class="sub">${t.lastHour}</text></g>` : ""}
-  ${c.wlans.length ? `<text x="474" y="18" text-anchor="end" class="cap">WLAN</text>${c.wlans.slice(0, 4).map((w, i) => `<g class="wl" id="wl${i}" data-e="wl${i}"><text x="465" y="${31 + i * 11.5}" text-anchor="end">${esc(cut(w.name ?? w.entity, 14))}</text><circle cx="471" cy="${28.4 + i * 11.5}" r="2.8"/></g>`).join("")}` : ""}
+  ${c.wlans.length ? `<text x="474" y="18" text-anchor="end" class="cap">WLAN</text>${c.wlans.slice(0, 4).map((w, i) => `<g class="wl" id="wl${i}" data-e="wl${i}"><text x="465" y="${31 + i * 11.5}" text-anchor="end">${esc(cut(w.name ?? w.entity, 14))}<tspan id="wl${i}-n" class="wl-n" dx="3"></tspan></text><circle cx="471" cy="${28.4 + i * 11.5}" r="2.8"/></g>`).join("")}` : ""}
   ${c.wans.map((w, i) => {
     const d = c.wans.length === 1 ? `M${wx[i]},37 V84` : `M${wx[i]},37 V62 H${drop[i]} V84`;
     return `<g class="wan ${w.backup ? "bak" : ""}" id="wan${i}" data-e="wan${i}"><path class="e-line" d="${d}"/><path class="e-flow" d="${d}"/>
@@ -124,7 +134,7 @@ function schematic(c, t) {
         <text x="${s.x + s.w - 10}" y="211" text-anchor="end" class="d-v" id="sw${i}-b"></text><text x="${s.x + s.w - 10}" y="224" text-anchor="end" class="d-s" id="sw${i}-c"></text>`
       : `<text x="${s.x + 10}" y="221" class="d-s" id="sw${i}-b"></text><text x="${s.x + 10}" y="232" class="d-s" id="sw${i}-c"></text>${s.w < 100 ? "" : portGrid(`sp${i}`, s.x + s.w - 50, 217, n, 43)}`}</g>`;
   }).join("")}
-  ${L.sw.map((s, i) => s.aps.map((a, j) => apSvg(`ap${i}_${j}`, a.x, a.y, c.switches[i].aps[j].name)).join("")).join("")}
+  ${L.sw.map((s, i) => s.aps.map((a, j) => apSvg(`ap${i}_${j}`, a.x, a.y, c.switches[i].aps[j].name, hasRate(c.switches[i].aps[j]))).join("")).join("")}
   </svg>`;
 }
 
@@ -156,6 +166,7 @@ text{font-family:var(--primary-font-family,Roboto,sans-serif)}
 .big{font-size:11.5px;font-weight:700;fill:var(--primary-text-color)}.big.warn{fill:#ef4444}
 .sub{font-size:7px;fill:var(--secondary-text-color)}
 .wl text{font-size:7.6px;font-weight:600;fill:var(--secondary-text-color)}.wl circle{fill:#6b7280}
+.wl .wl-n{font-weight:700;fill:#0ea5e9}
 .wl.on text{fill:var(--primary-text-color)}.wl.on circle{fill:#22c55e}
 .src-bg{fill:var(--secondary-background-color,rgba(127,127,127,.15));stroke:rgba(148,163,184,.5);stroke-width:1;transition:stroke .5s}
 .ico{stroke:var(--primary-text-color);fill:none;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
@@ -182,6 +193,8 @@ text{font-family:var(--primary-font-family,Roboto,sans-serif)}
 .ap-n{font-size:12px;font-weight:700;fill:#78716c}
 .ap.on .ring{stroke:#0ea5e9}.ap.on .ap-n{fill:#292524}.ap.dead .ring{stroke:#ef4444}.ap.dead .ap-n{fill:#dc2626}
 .ap-t{font-size:8.6px;font-weight:700;fill:var(--primary-text-color);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.r-t{font-size:7.2px;font-weight:700;fill:var(--primary-text-color);paint-order:stroke;stroke:var(--bg);stroke-width:2.5px}.r-d{fill:#38bdf8}.r-u{fill:#a78bfa}
+.q rect{fill:#f59e0b}.q text{font-size:7px;font-weight:700;fill:#1c1917}
 .b-t{font-size:6.8px;font-weight:600;fill:var(--secondary-text-color)}
 .wave{fill:none;stroke:#0ea5e9;stroke-width:1.2;transform-box:fill-box;transform-origin:center;opacity:0}
 .ap.on .wave{animation:wv 3.6s ease-out infinite}.ap.on .w2{animation-delay:1.8s}
@@ -191,7 +204,9 @@ text{font-family:var(--primary-font-family,Roboto,sans-serif)}
 
 const expand = (kind, o) => {
   const out = { ...o };
-  if (o.prefix) for (const [k, suffix] of Object.entries(BY_PREFIX[kind])) out[k] ??= `sensor.${o.prefix}_${suffix}`;
+  const fill = (p, names) => { if (p) for (const [k, suffix] of Object.entries(names)) out[k] ??= `sensor.${p}_${suffix}`; };
+  fill(o.prefix, BY_PREFIX[kind]);
+  if (kind === "ap") fill(o.port, BY_PREFIX.port);
   return out;
 };
 const list = (v, name) => { if (v != null && !Array.isArray(v)) throw new Error(`${name} muss eine Liste sein / must be a list`); return v ?? []; };
@@ -257,10 +272,15 @@ class UnifiFlowCard extends HTMLElement {
     c.tiles.forEach((x, i) => (more[`tile${i}`] = x.entity ?? x.entities?.[0]));
     c.switches.forEach((s, i) => {
       more[`sw${i}`] = s.state ?? s.active_ports;
-      s.aps.forEach((a, j) => (more[`ap${i}_${j}`] = a.clients ?? a.state));
+      s.aps.forEach((a, j) => {
+        const id = `ap${i}_${j}`;
+        more[id] = a.clients ?? a.state;
+        more[`${id}-r`] = a.download ?? a.upload;
+        more[`${id}-q`] = a.satisfaction;
+      });
     });
     /* Nur Anzeige: Antippen öffnet die Details, geschaltet wird nichts */
-    this.shadowRoot.querySelectorAll("[data-e]").forEach((el) => el.addEventListener("click", () => this._more(more[el.dataset.e])));
+    this.shadowRoot.querySelectorAll("[data-e]").forEach((el) => el.addEventListener("click", (ev) => { ev.stopPropagation(); this._more(more[el.dataset.e]); }));
 
     const ids = new Set();
     (function walk(o) { for (const v of Object.values(o)) if (typeof v === "string") { if (/^[a-z_]+\.[a-z0-9_]+$/.test(v)) ids.add(v); } else if (v && typeof v === "object") walk(v); })(c);
@@ -306,20 +326,25 @@ class UnifiFlowCard extends HTMLElement {
     const lat = this._n(e.latency), cl = this._n(e.clients);
     txt("c-latency", lat == null ? "–" : `${Math.round(lat)} ms`);
     txt("c-clients", cl == null ? "–" : `${cl}`);
-    /* Tempo der Punkte an der Internetleitung folgt dem echten Durchsatz: 0 Mbit/s = 4 s, ab 1 Gbit/s = 0,6 s */
-    $("sc").style.setProperty("--ed", `${Math.max(0.6, 4 - 1.13 * Math.log10(1 + (down ?? 0) + (up ?? 0))).toFixed(1)}s`);
+    $("sc").style.setProperty("--ed", `${pace((down ?? 0) + (up ?? 0)).toFixed(1)}s`);
 
     c.wans.forEach((w, i) => {
       const a = i === act && net === true, bad = link[i] === false || (i === act && net === false);
       cls(`wan${i}`, { act: a, down: bad });
       const av = this._n(w.availability), info = this._s(w.info)?.state;
       const status = bad ? t.down : a ? (w.backup ? t.active : av != null ? `${this._num(av, 1)} %` : t.active) : link[i] == null ? "" : t.ready;
-      txt(`wan${i}-v`, [bad ? "" : cut(String(info ?? "").replace(/ (Deutschland|GmbH|AG).*$/, ""), 12), status].filter(Boolean).join(" · ") || "–");
+      /* Latenz nur an der Reserveleitung: die der aktiven steht schon oben */
+      const ms = bad || a ? null : this._n(w.latency);
+      txt(`wan${i}-v`, [bad ? "" : cut(String(info ?? "").replace(/ (Deutschland|GmbH|AG).*$/, ""), 12), status, ms != null && `${Math.round(ms)} ms`].filter(Boolean).join(" · ") || "–");
     });
     const th = this._n(e.threats);
     txt("thr", th == null ? "–" : t.threats(th));
     cls("thr", { warn: th > 0 });
-    c.wlans.slice(0, 4).forEach((w, i) => cls(`wl${i}`, { on: this._on(w.entity) }));
+    c.wlans.slice(0, 4).forEach((w, i) => {
+      const on = this._on(w.entity), n = on ? this._n(w.clients) : null;
+      cls(`wl${i}`, { on });
+      txt(`wl${i}-n`, n == null ? "" : `${n}`);
+    });
 
     const g = c.gateway;
     show("gw-t", g.temp); txt("gw-temp", this._temp(g.temp) || "–");
@@ -356,6 +381,17 @@ class UnifiFlowCard extends HTMLElement {
         cls(id, { on: ok && n > 0, dead });
         txt(`${id}-n`, dead ? "!" : n == null ? "–" : `${n}`);
         cls(`c${i}_${j}`, { on: ok && on, off: !(ok && on) });
+        if (hasRate(a)) {
+          const dl = dead ? null : this._rate(a.download), ul = dead ? null : this._rate(a.upload);
+          const short = (v) => (v == null ? "–" : v >= 1000 ? `${this._num(v / 1000, 1)}G` : v < 0.05 ? "0" : this._num(v, v < 10 ? 1 : 0));
+          txt(`${id}-dl`, short(dl));
+          txt(`${id}-ul`, short(ul));
+          /* In halben Sekunden, damit die Animation nicht bei jeder kleinen Änderung springt */
+          $(`c${i}_${j}`).style.setProperty("--fd", `${Math.max(0.5, Math.round(pace((dl ?? 0) + (ul ?? 0)) * 2) / 2)}s`);
+        }
+        const q = dead ? null : this._n(a.satisfaction), bad = q != null && n > 0 && q < (c.satisfaction_warn ?? 80);
+        show(`${id}-q`, bad);
+        if (bad) txt(`${id}-q-v`, `${Math.round(q)} %`);
         const p = this._s(a.uplink)?.attributes.port;
         if (p != null && ok) used.add(+p);
         [["b24", a.band24], ["b5", a.band5]].forEach(([k, ent]) => {
