@@ -33,11 +33,19 @@ The dots in the cables from the gateway to the switches only mean "connected", n
 
 Pure SVG + CSS without external libraries, light and dark mode.
 
+<!-- ha-marketplace:exclude-start -->
+
 ### Installation
+
+[![Open in the Marketplace of your Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pumabaer&repository=HA-Unifi-Card&category=plugin)
 
 **Marketplace / HACS:** add `https://github.com/pumabaer/HA-Unifi-Card` as a custom repository (type *Dashboard*) and install it.
 
+The Marketplace needs a connection to GitHub as long as this repository is not listed in its catalogue.
+
 **Manual:** copy `dist/unifi-flow-card.js` to `/config/www/` and add it as a dashboard resource (`/local/unifi-flow-card.js`, *JavaScript module*).
+
+<!-- ha-marketplace:exclude-end -->
 
 ### Configuration
 
@@ -179,11 +187,19 @@ Die Punkte in den Kabeln vom Gateway zu den Switches bedeuten nur „verbunden�
 
 Reines SVG + CSS ohne externe Bibliotheken, Hell- und Dunkelmodus.
 
+<!-- ha-marketplace:exclude-start -->
+
 ### Installation
+
+[![Im Marketplace deines Home Assistant öffnen](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=pumabaer&repository=HA-Unifi-Card&category=plugin)
 
 **Marketplace / HACS:** `https://github.com/pumabaer/HA-Unifi-Card` als benutzerdefiniertes Repository (Typ *Dashboard*) hinzufügen und installieren.
 
+Der Marketplace braucht eine Verbindung zu GitHub, solange dieses Repository nicht im Katalog steht.
+
 **Manuell:** `dist/unifi-flow-card.js` nach `/config/www/` kopieren und als Dashboard-Ressource (`/local/unifi-flow-card.js`, *JavaScript-Modul*) eintragen.
+
+<!-- ha-marketplace:exclude-end -->
 
 ### Konfiguration
 
